@@ -1,0 +1,8 @@
+{
+  "name": "library-lint",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Figma plugin that finds modules that drifted from the component library and repairs them",
+  "license": "MIT",
+  "scripts": { "test": "node --test" }
+}

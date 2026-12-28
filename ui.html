@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root { --bg: var(--figma-color-bg, #fff); --text: var(--figma-color-text, #1e1e1e); --muted: var(--figma-color-text-secondary, #6f6f6f);
+    --line: var(--figma-color-border, #e6e6e6); --hover: var(--figma-color-bg-hover, #f5f5f5); --brand: var(--figma-color-bg-brand, #0d99ff);
+    --danger: var(--figma-color-text-danger, #dc3412); --warn: var(--figma-color-text-warning, #b86200); --ok: var(--figma-color-text-success, #007a3d); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 11px/16px Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); }
+  main { flex: 1; overflow-y: auto; }
+  header, footer { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  footer { border: 0; border-top: 1px solid var(--line); }
+  header strong { flex: 1; font-size: 13px; }
+  button { font: 500 11px/16px Inter, system-ui, sans-serif; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; cursor: pointer; }
+  button:hover { background: var(--hover); }
+  button.primary { flex: 1; padding: 7px; color: #fff; background: var(--brand); border-color: transparent; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+  h2 { display: flex; justify-content: space-between; margin: 0; padding: 14px 16px 6px; font-size: 11px; }
+  h2 span { font-weight: 400; color: var(--muted); }
+  .issue { display: grid; grid-template-columns: 8px 1fr auto; gap: 0 10px; align-items: start; padding: 8px 16px; cursor: pointer; }
+  .issue:hover { background: var(--hover); }
+  .issue i { width: 8px; height: 8px; margin-top: 4px; background: var(--danger); }
+  .issue.warning i { background: none; border: 2px solid var(--warn); border-radius: 50%; }
+  .issue b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+  .issue p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+  .clean { padding: 0 16px 8px; color: var(--ok); }
+  .empty { padding: 48px 32px; color: var(--muted); text-align: center; }
+  form { padding: 16px; border-bottom: 1px solid var(--line); }
+  label { display: block; margin-bottom: 12px; font-weight: 500; }
+  label input[type=text] { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; font: 11px/16px ui-monospace, Menlo, monospace; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
+  label.check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+</style>
+<header><strong id="summary">Checking…</strong><button id="toggle" aria-expanded="false">Rules</button></header>
+<main>
+  <form id="rules" hidden>
+    <label>Module name pattern<input type="text" name="modulePattern" placeholder="^(header|card|footer)" spellcheck="false"></label>
+    <label>Placeholder pattern<input type="text" name="placeholderPattern" spellcheck="false"></label>
+    <label class="check"><input type="checkbox" name="allowLocal">Accept components from this file</label>
+    <button type="submit">Save for everyone in this file</button>
+  </form>
+  <div id="list"></div>
+</main>
+<footer><button class="primary" id="all" disabled>Nothing to fix</button></footer>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const send = (message) => parent.postMessage({ pluginMessage: message }, '*');
+  const FIX = { remove: 'Delete', reattach: 'Reattach', unwrap: 'Unwrap' };
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  let fixes = [];
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+
+  function issueRow(issue) {
+    const row = el('div', 'issue ' + issue.severity), body = el('div');
+    row.tabIndex = 0;
+    body.append(el('b', '', issue.layer), el('p', '', issue.message));
+    row.append(el('i'), body);
+    row.onclick = () => send({ type: 'focus', nodeId: issue.nodeId });
+    row.onkeydown = (e) => { if (e.key === 'Enter' && e.target === row) row.click(); };
+    if (issue.fix) {
+      const button = el('button', '', FIX[issue.fix]);
+      button.onclick = (e) => { e.stopPropagation(); send({ type: 'fix', items: [issue] }); };
+      row.append(button);
+    }
+    return row;
+  }
+
+  function render({ layouts, rules }) {
+    const issues = layouts.flatMap((l) => l.issues);
+    fixes = issues.filter((i) => i.fix);
+    $('summary').textContent = !layouts.length ? 'No layouts found' : issues.length ? plural(issues.length, 'issue') + ' in ' + plural(layouts.length, 'layout') : plural(layouts.length, 'layout') + ' checked, no issues';
+    $('all').disabled = !fixes.length;
+    $('all').textContent = fixes.length ? 'Fix ' + fixes.length : 'Nothing to fix';
+    $('list').replaceChildren(...(layouts.length ? layouts.flatMap((layout) => {
+      const title = el('h2', '', layout.name);
+      title.append(el('span', '', plural(layout.modules, 'module')));
+      return [title, ...(layout.issues.length ? layout.issues.map(issueRow) : [el('p', 'clean', 'Everything comes from the library.')])];
+    }) : [el('p', 'empty', 'Select a frame built with components, or clear the selection to check the whole page.')]));
+    if ($('rules').hidden) for (const [key, value] of Object.entries(rules)) {
+      const input = $('rules').elements[key];
+      if (input) input.type === 'checkbox' ? input.checked = value : input.value = value;
+    }
+  }
+
+  $('toggle').onclick = () => { $('rules').hidden = !$('rules').hidden; $('toggle').setAttribute('aria-expanded', !$('rules').hidden); };
+  $('all').onclick = () => send({ type: 'fix', items: fixes });
+  $('rules').onsubmit = (e) => {
+    e.preventDefault();
+    const f = e.target.elements;
+    for (const name of ['modulePattern', 'placeholderPattern']) {
+      let error = '';
+      try { new RegExp(f[name].value); } catch (_) { error = 'This is not a valid regular expression.'; }
+      f[name].setCustomValidity(error);
+      f[name].oninput = () => f[name].setCustomValidity('');
+      if (!f[name].reportValidity()) return;
+    }
+    send({ type: 'rules', rules: { modulePattern: f.modulePattern.value, placeholderPattern: f.placeholderPattern.value, allowLocal: f.allowLocal.checked } });
+    $('toggle').click();
+  };
+  window.onmessage = (e) => { const m = e.data.pluginMessage; if (m && m.type === 'report') render(m); };
+  send({ type: 'ready' });
+</script>
